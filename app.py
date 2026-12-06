@@ -153,6 +153,7 @@ def lk_khung_gio():
 BASE = """<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title or 'FitLife Hub' }} · FitLife Hub</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <style>
 :root{--bg:#f4f6f8;--card:#fff;--ink:#17202a;--mut:#5d6b7a;--line:#e2e7ed;--acc:#0b7a75;--acc2:#e8f5f4;--err:#b3261e;--errbg:#fdecea;--ok:#1b6e3c;--okbg:#e6f4ea}
 @media (prefers-color-scheme:dark){:root{--bg:#10161c;--card:#18212a;--ink:#e8edf2;--mut:#9aa9b8;--line:#2a3745;--acc:#3fc1b9;--acc2:#16302f;--err:#ff8a80;--errbg:#3a1b19;--ok:#7be0a0;--okbg:#17301f}}
