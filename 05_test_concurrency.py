@@ -191,7 +191,7 @@ def checkin(a, cs):
         sys.exit("Không có hội viên nào còn quyền vào cổng định kỳ.")
     reqs = [random.choice(cards) for _ in range(need)]
     doors = [1, 2, 3, 4]                      # 4 cửa của chi nhánh 1
-    t_start = datetime.now()
+    t_start = datetime.now().replace(microsecond=0)
     lat = []
     rej = [0]
     lock = threading.Lock()
