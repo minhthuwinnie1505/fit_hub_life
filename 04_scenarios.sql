@@ -79,7 +79,7 @@ BEGIN
     SET NOCOUNT ON;
     CREATE TABLE #m (id INT IDENTITY(1,1) PRIMARY KEY, ma_the VARCHAR(30) NOT NULL);
     CREATE TABLE #r (ket_qua VARCHAR(10), ly_do NVARCHAR(100), ma_checkin BIGINT);
-    INSERT INTO #m (ma_the) SELECT TOP (@n) ma_the FROM dbo.HOI_VIEN WHERE trang_thai = 'HOAT_DONG' ORDER BY NEWID();
+    INSERT INTO #m (ma_the) SELECT TOP (@n) ma_the FROM dbo.HOI_VIEN WHERE trang_thai = 'HOAT_DONG' ORDER BY ma_hv;
     DECLARE @i INT = 0, @max INT = (SELECT COUNT(*) FROM #m), @the VARCHAR(30), @t0 DATETIME2(7), @ms INT, @ok INT, @rej INT;
     SET @t0 = SYSDATETIME();
     BEGIN TRAN;
@@ -116,7 +116,8 @@ BEGIN
     DECLARE @goi dbo.ds_goi, @sp dbo.ds_sp, @hd BIGINT, @tien DECIMAL(15,0), @hv INT, @i INT = 0,
             @max INT = (SELECT COUNT(*) FROM #m), @t0 DATETIME2(7), @ms INT,
             @nv INT = (SELECT TOP (1) ma_nv FROM dbo.LICH_SU_CONG_TAC WHERE ma_cn = 1 AND chuc_vu = 'LE_TAN' AND den_ngay IS NULL ORDER BY ma_nv),
-            @sp1 INT = (SELECT TOP (1) ma_sp FROM dbo.TON_KHO WHERE ma_cn = 1 AND so_luong_ton >= 100 ORDER BY ma_sp);
+            @sp1 INT = (SELECT TOP (1) ma_sp FROM dbo.TON_KHO WHERE ma_cn = 1 AND so_luong_ton >= @max ORDER BY so_luong_ton DESC, ma_sp);
+    IF @sp1 IS NULL THROW 50098, N'Không có sản phẩm đủ tồn kho để chạy benchmark', 1;
     INSERT INTO @goi VALUES (1);              -- Gym 3 tháng (bán ở mọi chi nhánh)
     INSERT INTO @sp VALUES (@sp1, 1);
     SET @t0 = SYSDATETIME();
@@ -144,6 +145,7 @@ GO
 
 -- S1.1 TRƯỚC: cách nối nhiều bảng lớn, chưa có chỉ mục hỗ trợ (chỉ 20 lượt vì rất chậm)
 DROP INDEX IF EXISTS IX_CHECKIN_open ON dbo.CHECK_IN;
+DROP INDEX IF EXISTS IX_CHECKIN_hv_tg ON dbo.CHECK_IN;
 DROP INDEX IF EXISTS IX_HOA_DON_ma_hv ON dbo.HOA_DON;
 DROP INDEX IF EXISTS IX_GOI_DA_MUA_ma_hd ON dbo.GOI_DA_MUA;
 GO
@@ -239,6 +241,12 @@ GO
    S4 - BÁO CÁO LẤP ĐẦY THEO KHUNG GIỜ (vấn đề 3)
    Giải pháp: TH_LAP_DAY_GIO (chi nhánh, ngày, giờ) nạp từ CHECK_IN bằng sp_NapLapDayGio.
    ===================================================================== */
+-- S4.0 Nạp lại một ngày bằng thủ tục (job chạy mỗi giờ/đêm) trước khi đối chiếu; xem thời gian nạp một ngày
+SET STATISTICS TIME ON;
+DECLARE @h DATE = DATEADD(DAY, -2, CAST(SYSDATETIME() AS DATE));
+EXEC dbo.sp_NapLapDayGio @ngay = @h;
+SET STATISTICS TIME OFF;
+GO
 SET STATISTICS IO, TIME ON;
 DECLARE @cn SMALLINT = 1, @t0 DATETIME2(0) = DATEADD(YEAR, -1, CAST(SYSDATETIME() AS DATE)), @t1 DATETIME2(0) = CAST(SYSDATETIME() AS DATE);
 -- S4.1 TRƯỚC: đếm lượt vào theo giờ từ log thô, cả năm (quét ~2,6 triệu dòng)
@@ -252,12 +260,6 @@ DECLARE @tu DATE = DATEADD(YEAR, -1, CAST(SYSDATETIME() AS DATE)), @den DATE = C
 EXEC dbo.sp_BaoCaoLapDay @ma_cn = 1, @tu = @tu, @den = @den;
 SET STATISTICS IO, TIME OFF;
 GO
--- S4.3 Nạp lại một ngày bằng thủ tục (job chạy mỗi giờ/đêm); xem thời gian nạp một ngày
-SET STATISTICS TIME ON;
-DECLARE @h DATE = DATEADD(DAY, -2, CAST(SYSDATETIME() AS DATE));
-EXEC dbo.sp_NapLapDayGio @ngay = @h;
-SET STATISTICS TIME OFF;
-GO
 
 /* =====================================================================
    S5 - PHÂN VÙNG CHECK_IN THEO THÁNG (vấn đề 3)
@@ -267,15 +269,15 @@ GO
    Trung thực về kết quả: với khóa cụm bắt đầu bằng tg_vao, truy vấn theo khoảng thời gian đều
    "seek" được cả hai cách; lợi ích rõ nhất của phân vùng là LƯU TRỮ (SWITCH) và bảo trì theo tháng.
    ===================================================================== */
-DROP TABLE IF EXISTS dbo.CHECK_IN_NP, dbo.CHECK_IN_P, dbo.CHECK_IN_ARCH;
+DROP TABLE IF EXISTS dbo.CHECK_IN_NP, dbo.CHECK_IN_P, dbo.CHECK_IN_ARCH_TEST;
 GO
 SELECT * INTO dbo.CHECK_IN_NP FROM dbo.CHECK_IN;
 SELECT * INTO dbo.CHECK_IN_P  FROM dbo.CHECK_IN;
-SELECT * INTO dbo.CHECK_IN_ARCH FROM dbo.CHECK_IN WHERE 1 = 0;
+SELECT * INTO dbo.CHECK_IN_ARCH_TEST FROM dbo.CHECK_IN WHERE 1 = 0;
 GO
 CREATE UNIQUE CLUSTERED INDEX CX_CHECK_IN_NP ON dbo.CHECK_IN_NP (tg_vao, ma_checkin) ON [PRIMARY];
 CREATE UNIQUE CLUSTERED INDEX CX_CHECK_IN_P  ON dbo.CHECK_IN_P  (tg_vao, ma_checkin) ON ps_checkin_thang(tg_vao);
-CREATE UNIQUE CLUSTERED INDEX CX_CHECK_IN_ARCH ON dbo.CHECK_IN_ARCH (tg_vao, ma_checkin) ON [PRIMARY];
+CREATE UNIQUE CLUSTERED INDEX CX_CHECK_IN_ARCH_TEST ON dbo.CHECK_IN_ARCH_TEST (tg_vao, ma_checkin) ON [PRIMARY];
 GO
 
 -- S5.1 Số dòng theo partition (chụp vào báo cáo)
@@ -306,14 +308,14 @@ DELETE FROM dbo.CHECK_IN_NP WHERE tg_vao >= @thang AND tg_vao < @den;      -- c�
 SET @ms1 = DATEDIFF(MILLISECOND, @t0, SYSDATETIME());
 
 SET @t0 = SYSDATETIME();
-ALTER TABLE dbo.CHECK_IN_P SWITCH PARTITION @pn TO dbo.CHECK_IN_ARCH;      -- chỉ đổi metadata
+ALTER TABLE dbo.CHECK_IN_P SWITCH PARTITION @pn TO dbo.CHECK_IN_ARCH_TEST;      -- chỉ đổi metadata
 SET @ms2 = DATEDIFF(MILLISECOND, @t0, SYSDATETIME());
-SELECT @n2 = COUNT(*) FROM dbo.CHECK_IN_ARCH;
+SELECT @n2 = COUNT(*) FROM dbo.CHECK_IN_ARCH_TEST;
 
 SELECT @thang AS thang_luu_tru, @n1 AS so_dong_thang, @ms1 AS delete_ms, @ms2 AS switch_ms, @n2 AS dong_da_chuyen_sang_kho;
 GO
 -- Dọn bản sao (giữ lại nếu cần chụp plan; xóa khi xong S5)
--- DROP TABLE dbo.CHECK_IN_NP, dbo.CHECK_IN_P, dbo.CHECK_IN_ARCH;
+-- DROP TABLE dbo.CHECK_IN_NP, dbo.CHECK_IN_P, dbo.CHECK_IN_ARCH_TEST;
 GO
 
 /* =====================================================================
@@ -352,6 +354,11 @@ GO
 -- S6.3 Đo giao dịch hoàn chỉnh "lập hóa đơn + thanh toán" (gồm trigger kích hoạt gói, tích điểm,
 --      nâng hạng, cộng bảng tổng hợp). 300 hóa đơn, ROLLBACK cuối cùng.
 EXEC dbo.sp_Bench_ThanhToan @n = 300;
+GO
+-- S6.3b Kiểm chứng job dọn cửa sổ 12 tháng (ROLLBACK để giữ nguyên dữ liệu thử)
+BEGIN TRAN;
+EXEC dbo.sp_DonCuaSo12Thang;
+ROLLBACK;
 GO
 -- S6.4 Đối soát: điểm lưu = tổng sổ điểm (RB37). Kết quả mong đợi: 0 dòng lệch
 EXEC dbo.sp_DoiSoatDiem @sua = 0;
@@ -400,7 +407,23 @@ EXEC dbo.sp_TinhHoaHongThang @thang = @thang, @chot = 0;
 SET STATISTICS IO, TIME OFF;
 GO
 -- S7.4 Thử điều chuyển bằng thủ tục: nếu HLV còn lịch đã đặt ở chi nhánh cũ, thủ tục từ chối (RB34)
--- EXEC dbo.sp_DieuChuyenNhanVien @ma_nv = 2, @ma_cn_moi = 5, @ngay = '2026-12-01';
+BEGIN TRY
+    DECLARE @pt_ban INT, @cn_hien_tai SMALLINT, @cn_dich SMALLINT, @ngay_dc DATE;
+    SELECT TOP (1) @pt_ban = p.ma_hlv, @cn_hien_tai = p.ma_cn, @ngay_dc = p.ngay_tap
+    FROM dbo.LICH_HEN_PT p
+    JOIN dbo.LICH_SU_CONG_TAC l ON l.ma_nv = p.ma_hlv AND l.den_ngay IS NULL AND l.ma_cn = p.ma_cn
+    WHERE p.trang_thai = 'DA_DAT' AND p.ngay_tap > l.tu_ngay
+    ORDER BY p.ngay_tap DESC;
+    SET @cn_dich = (SELECT TOP (1) ma_cn FROM dbo.CHI_NHANH WHERE ma_cn <> @cn_hien_tai ORDER BY ma_cn);
+    IF @pt_ban IS NOT NULL AND @cn_dich IS NOT NULL
+        EXEC dbo.sp_DieuChuyenNhanVien @ma_nv = @pt_ban, @ma_cn_moi = @cn_dich, @ngay = @ngay_dc;
+    ELSE
+        SELECT N'S7.4 - Không tìm thấy HLV có lịch DA_DAT phù hợp để thử RB34' AS kiem_thu;
+END TRY
+BEGIN CATCH
+    SELECT N'S7.4 - RB34 từ chối điều chuyển PT còn lịch đặt' AS kiem_thu, ERROR_NUMBER() AS ma_loi, ERROR_MESSAGE() AS thong_bao;
+END CATCH;
+GO
 
 /* =====================================================================
    S8 - TRA CỨU HỘI VIÊN (SĐT / CCCD / mã thẻ / tên)
@@ -432,28 +455,32 @@ GO
    ===================================================================== */
 DROP INDEX IF EXISTS IX_CHECKIN_hv_tg ON dbo.CHECK_IN;
 GO
--- S9.1 TRƯỚC
+-- S9.1 TRƯỚC (tách riêng từng thủ tục để đọc STATISTICS sạch)
 SET STATISTICS IO, TIME ON;
 EXEC dbo.sp_HoiVienSapHetHan @ma_cn = 1, @so_ngay_het_han = 14, @so_ngay_vang = 30;
+SET STATISTICS IO, TIME OFF;
+GO
+SET STATISTICS IO, TIME ON;
 DECLARE @hv INT = (SELECT TOP (1) ma_hv FROM dbo.CHECK_IN ORDER BY tg_vao DESC);
 EXEC dbo.sp_LichSuTap @ma_hv = @hv;
 SET STATISTICS IO, TIME OFF;
 GO
-SET STATISTICS IO, TIME OFF;
 EXEC dbo.sp_Bench_CheckIn @kieu = 'MOI', @n = 2000;          -- chi phí check-in KHI CHƯA có chỉ mục S9
 GO
 -- S9.2 GIẢI PHÁP
 CREATE NONCLUSTERED INDEX IX_CHECKIN_hv_tg ON dbo.CHECK_IN (ma_hv, tg_vao) INCLUDE (ma_cn, ma_cua, tg_ra, ket_qua)
     ON ps_checkin_thang(tg_vao);
 GO
--- S9.3 SAU
+-- S9.3 SAU (tách riêng từng thủ tục để đối chiếu sạch)
 SET STATISTICS IO, TIME ON;
 EXEC dbo.sp_HoiVienSapHetHan @ma_cn = 1, @so_ngay_het_han = 14, @so_ngay_vang = 30;
+SET STATISTICS IO, TIME OFF;
+GO
+SET STATISTICS IO, TIME ON;
 DECLARE @hv INT = (SELECT TOP (1) ma_hv FROM dbo.CHECK_IN ORDER BY tg_vao DESC);
 EXEC dbo.sp_LichSuTap @ma_hv = @hv;
 SET STATISTICS IO, TIME OFF;
 GO
-SET STATISTICS IO, TIME OFF;
 EXEC dbo.sp_Bench_CheckIn @kieu = 'MOI', @n = 2000;          -- chi phí check-in SAU khi có chỉ mục S9 => ghi vào bảng so sánh
 GO
 
@@ -477,7 +504,9 @@ END CATCH;
 GO
 BEGIN TRY
     BEGIN TRAN;
-    UPDATE TOP (1) dbo.HOA_DON SET trang_thai = 'DA_THANH_TOAN' WHERE trang_thai = 'CHO_THANH_TOAN';  -- không có thanh toán khớp
+    DECLARE @hd26 BIGINT = (SELECT TOP (1) ma_hd FROM dbo.HOA_DON WHERE trang_thai = 'CHO_THANH_TOAN' ORDER BY ma_hd DESC);
+    IF @hd26 IS NULL THROW 51099, N'Không tìm thấy hóa đơn CHO_THANH_TOAN để thử RB26', 1;
+    UPDATE dbo.HOA_DON SET trang_thai = 'DA_THANH_TOAN' WHERE ma_hd = @hd26;  -- không có thanh toán khớp
     ROLLBACK;
 END TRY
 BEGIN CATCH
@@ -498,4 +527,4 @@ GO
    DỌN DẸP (tùy chọn): xóa thủ tục đo và bảng bản sao S5
    ===================================================================== */
 -- DROP PROCEDURE IF EXISTS dbo.sp_Bench_CheckIn, dbo.sp_Bench_ThanhToan, dbo.sp_CheckIn_Naive, dbo.sp_DatLichPT_Naive;
--- DROP TABLE IF EXISTS dbo.CHECK_IN_NP, dbo.CHECK_IN_P, dbo.CHECK_IN_ARCH;
+-- DROP TABLE IF EXISTS dbo.CHECK_IN_NP, dbo.CHECK_IN_P, dbo.CHECK_IN_ARCH_TEST;

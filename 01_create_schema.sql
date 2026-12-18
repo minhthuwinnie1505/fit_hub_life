@@ -6,7 +6,7 @@
    Quy ước: bảng UPPER_SNAKE, cột lower_snake, tiền DECIMAL(15,0),
             thời điểm DATETIME2(0). Mã ràng buộc RBxx theo Phần 2, mục 3.
    Script này CHỈ tạo các index do PK/UNIQUE/FK-lọc yêu cầu (baseline).
-   Các index tối ưu (covering, filtered phục vụ báo cáo...) để script 03,
+   Các index tối ưu (covering, filtered phục vụ báo cáo...) để script 04,
    nhằm đo được "trước/sau" cho từng kịch bản.
    ===================================================================== */
 

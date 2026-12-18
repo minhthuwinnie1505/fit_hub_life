@@ -67,4 +67,4 @@ Dán ảnh bảng công việc (Trello/GitHub Projects/Notion…): công việc,
 7.3 Hạn chế và hướng phát triển.
 
 ## 8. Tài liệu tham khảo
-Tài liệu thực hành của cô Hồ Thị Hoàng Vy; tài liệu SQL Server (Microsoft Learn: partitioning, filtered indexes, execution plans); bài giảng lý thuyết của cô Vũ Thị Mỹ Hằng.
+Tài liệu thực hành môn CSC12002 (GV: Hồ Thị Hoàng Vy, Tiết Gia Hồng); tài liệu SQL Server (Microsoft Learn: partitioning, filtered indexes, execution plans).
