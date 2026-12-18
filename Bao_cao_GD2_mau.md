@@ -15,11 +15,11 @@
 ## 2. Môi trường & cách chạy
 - SQL Server (phiên bản ____, edition ____), máy: CPU ____, RAM ____, SSD/HDD ____.
 - Thứ tự chạy: `01_create_schema.sql` → `02_generate_data.py` → `03_procedures_triggers.sql` → `04_scenarios.sql` → `05_test_concurrency.py` → `app.py`.
-- Quy mô dữ liệu sau khi sinh (điền từ `SELECT COUNT(*)`): CHECK_IN ____, HOA_DON ____, GOI_DA_MUA ____, LICH_HEN_PT ____, HOI_VIEN ____ (mỗi bảng minh họa ≥ 70.000 dòng).
+- Quy mô dữ liệu sau khi sinh (điền từ `SELECT COUNT(*)`): CHECK_IN ____, THANH_TOAN ____, HOA_DON ____, LICH_HEN_PT ____, GOI_DA_MUA ____ (các bảng giao dịch/log đều ≥ 70.000 dòng ở `--scale 1.0`), HOI_VIEN ____ (~30.000 dòng).
 
 ## 3. Thiết kế vật lý
 3.1 Sơ đồ cơ sở dữ liệu (dán ảnh diagram từ SSMS).
-3.2 Danh sách ràng buộc đã cài (bảng RB → cách cài: CHECK/UNIQUE trong 01, trigger/proc trong 03).
+3.2 Danh sách ràng buộc đã cài (bảng RB → cách cài: CHECK/UNIQUE trong 01, trigger/proc trong 03; kèm ảnh kết quả kiểm chứng RB40, RB37, RB26, RB24 ở cuối `04_scenarios.sql` và RB34 ở S7.4).
 3.3 Chỉ mục, phân vùng (CHECK_IN theo tháng, `ps_checkin_thang`), bảng dẫn xuất, trigger, hàm, thủ tục (liệt kê + mục đích).
 
 ## 4. Kịch bản (lặp lại cấu trúc dưới đây cho từng kịch bản S1–S9)
@@ -47,16 +47,16 @@ Mỗi kịch bản gồm:
 | S3 | Báo cáo doanh thu | 3 | 04 (S3) |
 | S4 | Báo cáo lấp đầy theo giờ | 3 | 04 (S4) |
 | S5 | Phân vùng và lưu trữ log | 3 | 04 (S5) |
-| S6 | Tái tính hạng/điểm | 4 | 04 (S6) |
+| S6 | Thanh toán, tích điểm và xét hạng | 4 | 04 (S6) |
 | S7 | Hoa hồng PT và điều chuyển | 5 | 04 (S7) |
 | S8 | Tra cứu hội viên | – | 04 (S8) |
-| S9 | Danh sách check-in theo giờ + chi phí ghi | 1, 3 | 04 (S9) |
+| S9 | Hội viên sắp hết hạn / lịch sử tập + chi phí ghi | 1, 3 | 04 (S9) |
 
 Lưu ý khi viết S5: truy vấn khoảng thời gian trên khóa cụm `tg_vao` đã seek tốt cả khi không phân vùng; lợi ích chính của phân vùng là **SWITCH/xóa log cũ gần như tức thì** (so sánh với DELETE), nên trình bày đúng như vậy.
-Lưu ý S2: ghi rõ số bản ghi trùng ở chế độ `naive` so với 0 ở chế độ `safe`.
+Lưu ý S2: ghi rõ số lịch hiệu lực (`> 1` ở chế độ `naive` so với `1` ở chế độ `safe`, tức 0 lịch trùng).
 
 ## 5. Ứng dụng
-Mô tả chức năng (tra cứu, thêm/sửa/khóa hội viên, check-in, đặt/hủy/hoàn thành lịch PT, lập hóa đơn và thanh toán, điều chuyển nhân viên, thống kê có biểu đồ), ảnh chụp từng màn hình, ánh xạ màn hình → thủ tục.
+Mô tả chức năng (tra cứu, thêm/sửa/khóa hội viên, check-in/check-out, đặt/hủy/hoàn thành lịch PT, lập/thanh toán/hủy hóa đơn, điều chuyển và cập nhật lương nhân viên, chốt hoa hồng PT tháng, thống kê có biểu đồ), ảnh chụp từng màn hình, ánh xạ màn hình → thủ tục.
 
 ## 6. Công cụ quản lý công việc
 Dán ảnh bảng công việc (Trello/GitHub Projects/Notion…): công việc, người phụ trách, hạn, trạng thái.

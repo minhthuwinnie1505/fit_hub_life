@@ -326,11 +326,14 @@ GO
 DROP INDEX IF EXISTS IX_HOA_DON_ma_hv ON dbo.HOA_DON;
 DROP INDEX IF EXISTS IX_GOI_DA_MUA_ma_hd ON dbo.GOI_DA_MUA;
 GO
+-- Đồng bộ cửa sổ 12 tháng trước khi đối chiếu để (a), (b) và (c) khớp tuyệt đối
+EXEC dbo.sp_DonCuaSo12Thang;
+GO
 SET STATISTICS IO, TIME ON;
 DECLARE @hv INT = (SELECT TOP (1) ma_hv FROM dbo.HOA_DON WHERE ma_hv IS NOT NULL GROUP BY ma_hv ORDER BY COUNT(*) DESC),
-        @tu DATETIME2(0) = DATEADD(MONTH, -12, SYSDATETIME());
+        @tu DATETIME2(0) = DATEADD(MONTH, -11, DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1));
 -- S6.1 (a) TRƯỚC: cộng lại 12 tháng hóa đơn, chưa có chỉ mục trên HOA_DON(ma_hv)
-SELECT SUM(thanh_toan) AS chi_tieu_12_thang FROM dbo.HOA_DON
+SELECT @hv AS ma_hv_kiem_thu, SUM(thanh_toan) AS chi_tieu_12_thang FROM dbo.HOA_DON
 WHERE ma_hv = @hv AND trang_thai = 'DA_THANH_TOAN' AND ngay_lap >= @tu;
 GO
 -- S6.2 Chỉ mục nền cho khóa ngoại (cần cả cho trigger của GOI_DA_MUA/HOA_DON và màn hình tra cứu)
@@ -341,7 +344,7 @@ CREATE NONCLUSTERED INDEX IX_GOI_DA_MUA_ma_hd ON dbo.GOI_DA_MUA (ma_hd)
 GO
 SET STATISTICS IO, TIME ON;
 DECLARE @hv INT = (SELECT TOP (1) ma_hv FROM dbo.HOA_DON WHERE ma_hv IS NOT NULL GROUP BY ma_hv ORDER BY COUNT(*) DESC),
-        @tu DATETIME2(0) = DATEADD(MONTH, -12, SYSDATETIME());
+        @tu DATETIME2(0) = DATEADD(MONTH, -11, DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1));
 -- (b) cộng lại 12 tháng, đã có chỉ mục
 SELECT SUM(thanh_toan) AS chi_tieu_12_thang FROM dbo.HOA_DON
 WHERE ma_hv = @hv AND trang_thai = 'DA_THANH_TOAN' AND ngay_lap >= @tu;
@@ -431,6 +434,7 @@ GO
    Nhưng CHECK_IN là bảng ghi nóng => đo lại chi phí check-in sau khi thêm chỉ mục (đánh đổi).
    ===================================================================== */
 DROP INDEX IF EXISTS IX_CHECKIN_hv_tg ON dbo.CHECK_IN;
+DROP INDEX IF EXISTS IX_LHPT_hv_ngay ON dbo.LICH_HEN_PT;
 GO
 -- S9.1 TRƯỚC
 SET STATISTICS IO, TIME ON;
@@ -445,6 +449,8 @@ GO
 -- S9.2 GIẢI PHÁP
 CREATE NONCLUSTERED INDEX IX_CHECKIN_hv_tg ON dbo.CHECK_IN (ma_hv, tg_vao) INCLUDE (ma_cn, ma_cua, tg_ra, ket_qua)
     ON ps_checkin_thang(tg_vao);
+CREATE NONCLUSTERED INDEX IX_LHPT_hv_ngay ON dbo.LICH_HEN_PT (ma_hv, ngay_tap)
+    INCLUDE (ma_khung_gio, ma_hlv, ma_cn, trang_thai, diem_danh_gia, ly_do_huy);
 GO
 -- S9.3 SAU
 SET STATISTICS IO, TIME ON;

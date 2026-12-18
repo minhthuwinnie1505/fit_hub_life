@@ -688,13 +688,49 @@ CREATE OR ALTER PROCEDURE dbo.sp_TraCuuHoiVien @tu_khoa NVARCHAR(100)
 AS
 BEGIN
     SET NOCOUNT ON;
-    SELECT TOP (50) hv.ma_hv, hv.ma_the, hv.ho_ten, hv.sdt, hv.email, hv.cccd, hv.gioi_tinh, hv.ngay_sinh,
-           hv.ngay_dang_ky, hv.trang_thai, h.ten_hang, t.diem_hien_co
-    FROM dbo.HOI_VIEN hv
-    LEFT JOIN dbo.TAI_KHOAN_LOYALTY t ON t.ma_hv = hv.ma_hv
-    LEFT JOIN dbo.HANG_THANH_VIEN h ON h.ma_hang = t.ma_hang
-    WHERE hv.ma_the = @tu_khoa OR hv.sdt = @tu_khoa OR hv.cccd = @tu_khoa OR hv.ho_ten LIKE @tu_khoa + N'%'
-    ORDER BY hv.ma_hv;
+    SET @tu_khoa = LTRIM(RTRIM(@tu_khoa));
+
+    -- Tách nhánh để tránh OR trên nhiều cột (giúp SQL Server seek đúng từng chỉ mục)
+    IF @tu_khoa NOT LIKE N'%[^0-9]%' AND LEN(@tu_khoa) = 12
+    BEGIN
+        SELECT TOP (50) hv.ma_hv, hv.ma_the, hv.ho_ten, hv.sdt, hv.email, hv.cccd, hv.gioi_tinh, hv.ngay_sinh,
+               hv.ngay_dang_ky, hv.trang_thai, h.ten_hang, t.diem_hien_co
+        FROM dbo.HOI_VIEN hv
+        LEFT JOIN dbo.TAI_KHOAN_LOYALTY t ON t.ma_hv = hv.ma_hv
+        LEFT JOIN dbo.HANG_THANH_VIEN h ON h.ma_hang = t.ma_hang
+        WHERE hv.cccd = @tu_khoa
+        ORDER BY hv.ma_hv;
+    END
+    ELSE IF @tu_khoa NOT LIKE N'%[^0-9]%'
+    BEGIN
+        SELECT TOP (50) hv.ma_hv, hv.ma_the, hv.ho_ten, hv.sdt, hv.email, hv.cccd, hv.gioi_tinh, hv.ngay_sinh,
+               hv.ngay_dang_ky, hv.trang_thai, h.ten_hang, t.diem_hien_co
+        FROM dbo.HOI_VIEN hv
+        LEFT JOIN dbo.TAI_KHOAN_LOYALTY t ON t.ma_hv = hv.ma_hv
+        LEFT JOIN dbo.HANG_THANH_VIEN h ON h.ma_hang = t.ma_hang
+        WHERE hv.sdt = @tu_khoa
+        ORDER BY hv.ma_hv;
+    END
+    ELSE IF @tu_khoa LIKE N'%[0-9]%' AND @tu_khoa NOT LIKE N'% %'
+    BEGIN
+        SELECT TOP (50) hv.ma_hv, hv.ma_the, hv.ho_ten, hv.sdt, hv.email, hv.cccd, hv.gioi_tinh, hv.ngay_sinh,
+               hv.ngay_dang_ky, hv.trang_thai, h.ten_hang, t.diem_hien_co
+        FROM dbo.HOI_VIEN hv
+        LEFT JOIN dbo.TAI_KHOAN_LOYALTY t ON t.ma_hv = hv.ma_hv
+        LEFT JOIN dbo.HANG_THANH_VIEN h ON h.ma_hang = t.ma_hang
+        WHERE hv.ma_the = @tu_khoa
+        ORDER BY hv.ma_hv;
+    END
+    ELSE
+    BEGIN
+        SELECT TOP (50) hv.ma_hv, hv.ma_the, hv.ho_ten, hv.sdt, hv.email, hv.cccd, hv.gioi_tinh, hv.ngay_sinh,
+               hv.ngay_dang_ky, hv.trang_thai, h.ten_hang, t.diem_hien_co
+        FROM dbo.HOI_VIEN hv
+        LEFT JOIN dbo.TAI_KHOAN_LOYALTY t ON t.ma_hv = hv.ma_hv
+        LEFT JOIN dbo.HANG_THANH_VIEN h ON h.ma_hang = t.ma_hang
+        WHERE hv.ho_ten LIKE @tu_khoa + N'%'
+        ORDER BY hv.ho_ten;
+    END
 END;
 GO
 
