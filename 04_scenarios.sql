@@ -116,8 +116,12 @@ BEGIN
     DECLARE @goi dbo.ds_goi, @sp dbo.ds_sp, @hd BIGINT, @tien DECIMAL(15,0), @hv INT, @i INT = 0,
             @max INT = (SELECT COUNT(*) FROM #m), @t0 DATETIME2(7), @ms INT,
             @nv INT = (SELECT TOP (1) ma_nv FROM dbo.LICH_SU_CONG_TAC WHERE ma_cn = 1 AND chuc_vu = 'LE_TAN' AND den_ngay IS NULL ORDER BY ma_nv),
-            @sp1 INT = (SELECT TOP (1) ma_sp FROM dbo.TON_KHO WHERE ma_cn = 1 AND so_luong_ton >= @max ORDER BY so_luong_ton DESC, ma_sp);
-    IF @sp1 IS NULL THROW 50098, N'Không có sản phẩm đủ tồn kho để chạy benchmark', 1;
+            @sp1 INT = (SELECT TOP (1) t.ma_sp
+                        FROM dbo.TON_KHO t
+                        JOIN dbo.SAN_PHAM p ON p.ma_sp = t.ma_sp
+                        WHERE t.ma_cn = 1 AND p.trang_thai = 'DANG_BAN' AND t.so_luong_ton >= @max
+                        ORDER BY t.so_luong_ton DESC, t.ma_sp);
+    IF @sp1 IS NULL THROW 51099, N'Không có sản phẩm đang bán đủ tồn kho tại chi nhánh 1 cho số lượt đo', 1;
     INSERT INTO @goi VALUES (1);              -- Gym 3 tháng (bán ở mọi chi nhánh)
     INSERT INTO @sp VALUES (@sp1, 1);
     SET @t0 = SYSDATETIME();
@@ -255,8 +259,8 @@ FROM dbo.CHECK_IN
 WHERE ma_cn = @cn AND ket_qua = 'HOP_LE' AND tg_vao >= @t0 AND tg_vao < @t1
 GROUP BY DATEPART(HOUR, tg_vao) ORDER BY gio;
 GO
--- S4.2 SAU: đọc bảng tổng hợp
-DECLARE @tu DATE = DATEADD(YEAR, -1, CAST(SYSDATETIME() AS DATE)), @den DATE = CAST(SYSDATETIME() AS DATE);
+-- S4.2 SAU: đọc bảng tổng hợp (cùng khoảng [hôm nay - 1 năm, hôm qua] với S4.1)
+DECLARE @tu DATE = DATEADD(YEAR, -1, CAST(SYSDATETIME() AS DATE)), @den DATE = DATEADD(DAY, -1, CAST(SYSDATETIME() AS DATE));
 EXEC dbo.sp_BaoCaoLapDay @ma_cn = 1, @tu = @tu, @den = @den;
 SET STATISTICS IO, TIME OFF;
 GO
@@ -328,11 +332,14 @@ GO
 DROP INDEX IF EXISTS IX_HOA_DON_ma_hv ON dbo.HOA_DON;
 DROP INDEX IF EXISTS IX_GOI_DA_MUA_ma_hd ON dbo.GOI_DA_MUA;
 GO
+-- Đồng bộ cửa sổ 12 tháng trước khi đối chiếu để (a), (b) và (c) khớp tuyệt đối
+EXEC dbo.sp_DonCuaSo12Thang;
+GO
 SET STATISTICS IO, TIME ON;
 DECLARE @hv INT = (SELECT TOP (1) ma_hv FROM dbo.HOA_DON WHERE ma_hv IS NOT NULL GROUP BY ma_hv ORDER BY COUNT(*) DESC),
-        @tu DATETIME2(0) = DATEADD(MONTH, -12, SYSDATETIME());
+        @tu DATETIME2(0) = DATEADD(MONTH, -11, DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1));
 -- S6.1 (a) TRƯỚC: cộng lại 12 tháng hóa đơn, chưa có chỉ mục trên HOA_DON(ma_hv)
-SELECT SUM(thanh_toan) AS chi_tieu_12_thang FROM dbo.HOA_DON
+SELECT @hv AS ma_hv_kiem_thu, SUM(thanh_toan) AS chi_tieu_12_thang FROM dbo.HOA_DON
 WHERE ma_hv = @hv AND trang_thai = 'DA_THANH_TOAN' AND ngay_lap >= @tu;
 GO
 -- S6.2 Chỉ mục nền cho khóa ngoại (cần cả cho trigger của GOI_DA_MUA/HOA_DON và màn hình tra cứu)
@@ -343,7 +350,7 @@ CREATE NONCLUSTERED INDEX IX_GOI_DA_MUA_ma_hd ON dbo.GOI_DA_MUA (ma_hd)
 GO
 SET STATISTICS IO, TIME ON;
 DECLARE @hv INT = (SELECT TOP (1) ma_hv FROM dbo.HOA_DON WHERE ma_hv IS NOT NULL GROUP BY ma_hv ORDER BY COUNT(*) DESC),
-        @tu DATETIME2(0) = DATEADD(MONTH, -12, SYSDATETIME());
+        @tu DATETIME2(0) = DATEADD(MONTH, -11, DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1));
 -- (b) cộng lại 12 tháng, đã có chỉ mục
 SELECT SUM(thanh_toan) AS chi_tieu_12_thang FROM dbo.HOA_DON
 WHERE ma_hv = @hv AND trang_thai = 'DA_THANH_TOAN' AND ngay_lap >= @tu;
@@ -396,8 +403,8 @@ DECLARE @thang DATE = DATEADD(MONTH, -1, DATEFROMPARTS(YEAR(SYSDATETIME()), MONT
 EXEC dbo.sp_TinhHoaHongThang @thang = @thang, @chot = 0;   -- tháng đã chốt thì MERGE không đổi gì, chỉ đo thời gian
 SET STATISTICS IO, TIME OFF;
 GO
--- ... giải pháp: chỉ mục phục vụ tính hoa hồng theo tháng
-CREATE NONCLUSTERED INDEX IX_LHPT_ngay_tt ON dbo.LICH_HEN_PT (ngay_tap, trang_thai)
+-- ... giải pháp: chỉ mục phục vụ tính hoa hồng theo tháng (equality trang_thai trước, range ngay_tap sau)
+CREATE NONCLUSTERED INDEX IX_LHPT_ngay_tt ON dbo.LICH_HEN_PT (trang_thai, ngay_tap)
     INCLUDE (ma_hlv, ma_cn, ma_goi_mua);
 GO
 -- ... SAU
@@ -406,22 +413,30 @@ DECLARE @thang DATE = DATEADD(MONTH, -1, DATEFROMPARTS(YEAR(SYSDATETIME()), MONT
 EXEC dbo.sp_TinhHoaHongThang @thang = @thang, @chot = 0;
 SET STATISTICS IO, TIME OFF;
 GO
--- S7.4 Thử điều chuyển bằng thủ tục: nếu HLV còn lịch đã đặt ở chi nhánh cũ, thủ tục từ chối (RB34)
+-- S7.4 Kiểm chứng RB34: chọn động một HLV còn lịch DA_DAT ở chi nhánh hiện tại -> thủ tục phải từ chối (50053)
 BEGIN TRY
-    DECLARE @pt_ban INT, @cn_hien_tai SMALLINT, @cn_dich SMALLINT, @ngay_dc DATE;
-    SELECT TOP (1) @pt_ban = p.ma_hlv, @cn_hien_tai = p.ma_cn, @ngay_dc = p.ngay_tap
+    DECLARE @nv_pt INT, @cn_cu SMALLINT, @cn_moi SMALLINT, @ngay_dc DATE;
+    SELECT TOP (1) @nv_pt = p.ma_hlv, @cn_cu = p.ma_cn, @ngay_dc = p.ngay_tap
     FROM dbo.LICH_HEN_PT p
-    JOIN dbo.LICH_SU_CONG_TAC l ON l.ma_nv = p.ma_hlv AND l.den_ngay IS NULL AND l.ma_cn = p.ma_cn
+    JOIN dbo.LICH_SU_CONG_TAC l
+      ON l.ma_nv = p.ma_hlv AND l.den_ngay IS NULL AND l.chuc_vu = 'PT' AND l.ma_cn = p.ma_cn
     WHERE p.trang_thai = 'DA_DAT' AND p.ngay_tap > l.tu_ngay
-    ORDER BY p.ngay_tap DESC;
-    SET @cn_dich = (SELECT TOP (1) ma_cn FROM dbo.CHI_NHANH WHERE ma_cn <> @cn_hien_tai ORDER BY ma_cn);
-    IF @pt_ban IS NOT NULL AND @cn_dich IS NOT NULL
-        EXEC dbo.sp_DieuChuyenNhanVien @ma_nv = @pt_ban, @ma_cn_moi = @cn_dich, @ngay = @ngay_dc;
+    ORDER BY p.ngay_tap;
+
+    IF @nv_pt IS NULL
+        SELECT 'RB34 - điều chuyển HLV còn lịch PT' AS rang_buoc, NULL AS ma_loi,
+               N'Không có lịch PT DA_DAT nào để kiểm chứng' AS thong_bao;
     ELSE
-        SELECT N'S7.4 - Không tìm thấy HLV có lịch DA_DAT phù hợp để thử RB34' AS kiem_thu;
+    BEGIN
+        SET @cn_moi = CASE WHEN @cn_cu = 1 THEN 2 ELSE 1 END;
+        BEGIN TRAN;
+        EXEC dbo.sp_DieuChuyenNhanVien @ma_nv = @nv_pt, @ma_cn_moi = @cn_moi, @ngay = @ngay_dc;
+        ROLLBACK;
+    END
 END TRY
 BEGIN CATCH
-    SELECT N'S7.4 - RB34 từ chối điều chuyển PT còn lịch đặt' AS kiem_thu, ERROR_NUMBER() AS ma_loi, ERROR_MESSAGE() AS thong_bao;
+    IF @@TRANCOUNT > 0 ROLLBACK;
+    SELECT 'RB34 - điều chuyển HLV còn lịch PT' AS rang_buoc, ERROR_NUMBER() AS ma_loi, ERROR_MESSAGE() AS thong_bao;
 END CATCH;
 GO
 
@@ -454,6 +469,7 @@ GO
    Nhưng CHECK_IN là bảng ghi nóng => đo lại chi phí check-in sau khi thêm chỉ mục (đánh đổi).
    ===================================================================== */
 DROP INDEX IF EXISTS IX_CHECKIN_hv_tg ON dbo.CHECK_IN;
+DROP INDEX IF EXISTS IX_LHPT_hv_ngay ON dbo.LICH_HEN_PT;
 GO
 -- S9.1 TRƯỚC (tách riêng từng thủ tục để đọc STATISTICS sạch)
 SET STATISTICS IO, TIME ON;
@@ -470,6 +486,8 @@ GO
 -- S9.2 GIẢI PHÁP
 CREATE NONCLUSTERED INDEX IX_CHECKIN_hv_tg ON dbo.CHECK_IN (ma_hv, tg_vao) INCLUDE (ma_cn, ma_cua, tg_ra, ket_qua)
     ON ps_checkin_thang(tg_vao);
+CREATE NONCLUSTERED INDEX IX_LHPT_hv_ngay ON dbo.LICH_HEN_PT (ma_hv, ngay_tap)
+    INCLUDE (ma_khung_gio, ma_hlv, ma_cn, trang_thai, diem_danh_gia, ly_do_huy);
 GO
 -- S9.3 SAU (tách riêng từng thủ tục để đối chiếu sạch)
 SET STATISTICS IO, TIME ON;
@@ -485,7 +503,8 @@ EXEC dbo.sp_Bench_CheckIn @kieu = 'MOI', @n = 2000;          -- chi phí check-i
 GO
 
 /* =====================================================================
-   KIỂM TRA RÀNG BUỘC (đưa vào báo cáo như bằng chứng cho RB12, RB26, RB35, RB40...)
+   KIỂM TRA RÀNG BUỘC (đưa vào báo cáo như bằng chứng cho RB40, RB37, RB26, RB24;
+   RB34 đã kiểm ở S7.4, RB12 kiểm bằng 05_test_concurrency.py overbook ở S2)
    Mỗi câu dưới đây PHẢI báo lỗi (dùng BEGIN TRY để in thông báo thay vì dừng script).
    ===================================================================== */
 BEGIN TRY

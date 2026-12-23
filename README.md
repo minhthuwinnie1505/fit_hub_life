@@ -3,7 +3,7 @@
 Thiết kế vật lý và ứng dụng cho hệ thống quản lý chuỗi phòng tập FitLife Hub (SQL Server + Flask).
 
 ## Yêu cầu
-- SQL Server 2016+ (bản Developer/Enterprise để dùng partition; bản Express xem ghi chú trong `01_create_schema.sql`)
+- SQL Server 2016 SP1+ (mọi edition, kể cả Express, đều hỗ trợ partition; bản Standard/Express cũ hơn xem ghi chú trong `01_create_schema.sql`)
 - ODBC Driver for SQL Server, Python 3.10+
 
 ```bash
@@ -16,7 +16,7 @@ pip install -r requirements.txt
 3. `03_procedures_triggers.sql` – hàm, thủ tục, trigger.
 4. `04_scenarios.sql` – 9 kịch bản S1–S9, đo trước/sau (bật Include Actual Execution Plan và `SET STATISTICS IO, TIME ON`).
 5. `python 05_test_concurrency.py overbook --mode naive|safe` và `python 05_test_concurrency.py checkin --threads 50 --requests 10000` – kiểm chứng đồng thời (S1, S2).
-6. `python app.py` – ứng dụng web tại http://127.0.0.1:5000 (`--server`, `--user`, `--password` nếu không dùng Windows Authentication).
+6. `python app.py` – ứng dụng web tại http://127.0.0.1:5000 (`--server`, `--user`, `--password` nếu không dùng Windows Authentication). Biểu đồ dùng Chart.js qua CDN nên máy cần có mạng khi mở trang thống kê/chụp ảnh.
 
 Các script Python nhận `--server`, `--database`, `--user`, `--password` (hoặc biến môi trường `FITLIFE_SERVER`, `FITLIFE_PWD`).
 

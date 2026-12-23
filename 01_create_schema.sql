@@ -1,12 +1,12 @@
 /* =====================================================================
    FitLife Hub - CSC12002 - Đồ án 2627.ADB.01 - Nhóm 2627.ADB.CLC14
    Giai đoạn 2 - Script 01: tạo CSDL, 22 bảng lõi + 6 bảng dẫn xuất
-   DBMS: SQL Server 2016+ (cần bản Developer/Enterprise để dùng partition;
-         nếu dùng Express, xem ghi chú ở bảng CHECK_IN)
+   DBMS: SQL Server 2016 SP1+ (từ 2016 SP1, mọi edition kể cả Express/Standard đều
+         hỗ trợ partition; chỉ bản 2016 RTM trở về trước mới cần Developer/Enterprise)
    Quy ước: bảng UPPER_SNAKE, cột lower_snake, tiền DECIMAL(15,0),
             thời điểm DATETIME2(0). Mã ràng buộc RBxx theo Phần 2, mục 3.
    Script này CHỈ tạo các index do PK/UNIQUE/FK-lọc yêu cầu (baseline).
-   Các index tối ưu (covering, filtered phục vụ báo cáo...) để script 04,
+   Các index tối ưu (covering, filtered phục vụ báo cáo...) để ở script 04,
    nhằm đo được "trước/sau" cho từng kịch bản.
    ===================================================================== */
 
@@ -55,13 +55,14 @@ GO
 
 /* ---------------------------------------------------------------------
    1. PHÂN VÙNG CHECK_IN THEO THÁNG (vấn đề 3)
-      RANGE RIGHT, mỗi tháng một partition, từ 2025-01 đến 2027-01.
+      RANGE RIGHT, mỗi tháng một partition, từ 2025-01 đến 2028-01.
       Dữ liệu ngoài khoảng rơi vào partition đầu/cuối (không lỗi).
-      Nếu dùng SQL Server Express: bỏ khối này và đổi
+      Vận hành thật: job hàng tháng SPLIT thêm ranh giới tháng mới (sliding window).
+      Nếu dùng bản Standard/Express cũ hơn 2016 SP1 (không hỗ trợ partition): bỏ khối này và đổi
       "ON ps_checkin_thang(tg_vao)" ở bảng CHECK_IN thành "ON [PRIMARY]".
    --------------------------------------------------------------------- */
 DECLARE @d DATE = '2025-01-01', @list NVARCHAR(MAX) = N'';
-WHILE @d <= '2027-01-01'
+WHILE @d <= '2028-01-01'
 BEGIN
     SET @list += CASE WHEN @list = N'' THEN N'' ELSE N',' END
                + N'''' + CONVERT(NVARCHAR(10), @d, 23) + N'''';
@@ -215,7 +216,7 @@ CREATE TABLE HANG_THANH_VIEN (
     CONSTRAINT PK_HANG_THANH_VIEN PRIMARY KEY (ma_hang),
     CONSTRAINT UQ_HANG_ten_hang UNIQUE (ten_hang),
     CONSTRAINT CK_HANG_nguong CHECK (nguong_chi_tieu >= 0)
-    -- RB24 (ngưỡng tăng dần theo ma_hang): kiểm bằng trigger ở Giai đoạn 2 - script 02
+    -- RB24 (ngưỡng tăng dần theo ma_hang): kiểm bằng trigger ở Giai đoạn 2 - script 03
 );
 GO
 
@@ -401,10 +402,10 @@ CREATE TABLE KHUNG_GIO (
 );
 GO
 
-/* CHECK_IN: bảng log lớn nhất (~3,6 triệu dòng/năm).
+/* CHECK_IN: bảng log lớn nhất (~2,7 triệu dòng/năm ở scale 1.0).
    - Khóa cụm (tg_vao, ma_checkin): chèn cuối bảng, partition key nằm trong khóa cụm.
    - ma_cn nhắc lại có chủ đích; FK tổ hợp (ma_cua, ma_cn) bảo đảm khớp chi nhánh của cửa.
-   - Express: đổi "ON ps_checkin_thang(tg_vao)" thành "ON [PRIMARY]". */
+   - Standard/Express cũ hơn 2016 SP1: đổi "ON ps_checkin_thang(tg_vao)" thành "ON [PRIMARY]". */
 CREATE TABLE CHECK_IN (
     ma_checkin  BIGINT       IDENTITY(1,1) NOT NULL,
     ma_hv       INT          NOT NULL,
