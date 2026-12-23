@@ -5,7 +5,7 @@ FitLife Hub - ứng dụng quản lý chuỗi phòng tập (Giai đoạn 2 - cà
 
 Web app Flask gọi trực tiếp các stored procedure của script 03.
 Chức năng:
-  - Tần suất cao : check-in, tra cứu hội viên, đặt/hủy lịch PT, lập hóa đơn + thanh toán
+  - Tần suất cao : check-in/check-out, tra cứu hội viên, đặt/hủy/hoàn thành lịch PT, lập hóa đơn + thanh toán
   - Tần suất thấp: thêm/sửa/khóa hội viên, điều chuyển nhân viên, cập nhật lương, tính hoa hồng
   - Thống kê     : doanh thu, lấp đầy, tồn kho, bán chạy, hiệu suất HLV, sắp hết hạn, hạng, so sánh chi nhánh
 
@@ -244,14 +244,17 @@ T["hoi_vien_ct.html"] = """{% extends 'base.html' %}{% from 'macros.html' import
 <button>Cập nhật</button></form>
 <form method="post" action="{{ url_for('hoi_vien_khoa', ma_hv=hv.ma_hv) }}" class="inline">
 <input type="hidden" name="khoa" value="{{ 0 if hv.trang_thai=='KHOA' else 1 }}">
-<button class="{{ 'sec' if hv.trang_thai=='KHOA' else 'danger' }}" style="margin-top:10px">{{ 'Mở khóa thẻ' if hv.trang_thai=='KHOA' else 'Khóa thẻ (xóa mềm)' }}</button></form></div>
+<button class="{{ 'sec' if hv.trang_thai=='KHOA' else 'danger' }}" style="margin-top:10px">{{ 'Mở khóa thẻ' if hv.trang_thai=='KHOA' else 'Khóa thẻ (xóa mềm)' }}</button></form>
+<form method="post" action="{{ url_for('check_out') }}" class="inline">
+<input type="hidden" name="ma_hv" value="{{ hv.ma_hv }}">
+<button class="sec" style="margin-top:10px;margin-left:6px">Check-out</button></form></div>
 <div class="card"><h2>Thân thiết</h2><p class="big">{{ hv.diem_hien_co|fmt }} <span class="mut small">điểm</span></p>
 <p class="mut">Chi tiêu 12 tháng: <b>{{ hv.tong_chi_tieu_12t|fmt }}</b> VNĐ</p><h2 style="margin-top:14px">Quyền vào cổng</h2>{{ tbl(quyen) }}</div>
 <div class="card"><h2>Đặt lịch PT</h2>
 {% if goi_pt %}<form method="post" action="{{ url_for('lich_pt_dat') }}"><input type="hidden" name="ma_hv" value="{{ hv.ma_hv }}">
 <div class="row"><div><label>Gói PT còn buổi</label><select name="ma_goi_mua">{{ opts(goi_pt) }}</select></div>
 <div><label>Huấn luyện viên</label><select name="ma_hlv">{{ opts(hlv) }}</select></div></div>
-<div class="row"><div><label>Ngày tập</label><input type="date" name="ngay_tap" value="{{ ngay_mac_dinh }}" min="{{ ngay_mac_dinh }}" required></div>
+<div class="row"><div><label>Ngày tập</label><input type="date" name="ngay_tap" value="{{ ngay_mac_dinh }}" min="{{ hom_nay }}" required></div>
 <div><label>Khung giờ</label><select name="ma_khung_gio">{{ opts(khung, 13) }}</select></div></div><button>Đặt lịch</button></form>
 {% else %}<p class="mut">Hội viên chưa có gói PT còn hiệu lực/còn buổi.</p>{% endif %}</div>
 <div class="card"><h2>Hóa đơn gần đây</h2>{{ tbl(hoadon, '/hoa-don/') }}</div>
@@ -267,14 +270,21 @@ T["hoi_vien_ct.html"] = """{% extends 'base.html' %}{% from 'macros.html' import
 {% endif %}{% endblock %}"""
 
 T["check_in.html"] = """{% extends 'base.html' %}{% from 'macros.html' import opts %}{% block body %}
-<h1>Check-in</h1><div class="card"><form method="post"><div class="row">
+<h1>Check-in / Check-out</h1>
+<div class="grid g2">
+<div class="card"><h2>Check-in vào cổng</h2><form method="post"><div class="row">
 <div><label>Mã thẻ / QR</label><input name="ma_the" value="{{ ma_the }}" required autofocus placeholder="FL0000100"></div>
 <div><label>Cửa kiểm soát</label><select name="ma_cua">{{ opts(cua, ma_cua) }}</select></div>
-<div><button>Quét</button></div></div></form>
+<div><button>Quét vào</button></div></div></form>
 {% if kq %}<div class="msg {{ 'ok' if kq.ket_qua=='HOP_LE' else 'err' }}" style="margin-top:12px">
 <b>{{ 'HỢP LỆ - mời vào' if kq.ket_qua=='HOP_LE' else 'TỪ CHỐI' }}</b>{% if kq.ly_do %} · {{ kq.ly_do }}{% endif %}
 {% if kq.ma_checkin %} · mã lượt #{{ kq.ma_checkin }}{% endif %}{% if ms is not none %} · {{ ms }} ms{% endif %}</div>{% endif %}</div>
-<p class="mut small">Thủ tục sp_CheckIn chỉ tra theo khóa: HOI_VIEN(ma_the) → QUYEN_VAO_CONG → CN_DICH_VU, rồi chèn một dòng CHECK_IN.</p>{% endblock %}"""
+<div class="card"><h2>Check-out ra cổng</h2><form method="post" action="{{ url_for('check_out') }}"><div class="row">
+<div><label>Mã thẻ hoặc mã hội viên</label><input name="tu_khoa" required placeholder="FL0000100 hoặc 100"></div>
+<div><button class="sec">Check-out</button></div></div></form>
+<p class="mut small">Đóng lượt check-in gần nhất chưa có giờ ra trong 24 giờ qua của hội viên (sp_CheckOut).</p></div>
+</div>
+<p class="mut small">Thủ tục sp_CheckIn tra theo khóa: HOI_VIEN(ma_the) → QUYEN_VAO_CONG → CN_DICH_VU, rồi chèn một dòng CHECK_IN; sp_CheckOut cập nhật giờ ra theo chỉ mục lọc IX_CHECKIN_open.</p>{% endblock %}"""
 
 T["hoa_don.html"] = """{% extends 'base.html' %}{% from 'macros.html' import tbl, opts %}{% block body %}
 <h1>Hóa đơn</h1><div class="grid g2">
@@ -299,7 +309,7 @@ Hội viên: {% if hd.ma_hv %}<a href="{{ url_for('hoi_vien_ct', ma_hv=hd.ma_hv)
 {% if hd.trang_thai=='CHO_THANH_TOAN' %}<form method="post" action="{{ url_for('hoa_don_tt', ma_hd=hd.ma_hd) }}"><div class="row">
 <div><label>Hình thức</label><select name="hinh_thuc"><option value="TIEN_MAT">Tiền mặt</option><option value="VNPAY">VNPay</option><option value="THE">Thẻ</option></select></div>
 <div><label>Số tiền</label><input name="so_tien" type="number" min="1" value="{{ con_lai|int }}"></div>
-<div><label>Mã giao dịch cổng (VNPay/Thẻ)</label><input name="ma_gd"></div></div><button>Thanh toán</button></form>{% endif %}
+<div><label>Mã giao dịch cổng (VNPay/Thẻ)</label><input name="ma_gd" maxlength="48"></div></div><button>Thanh toán</button></form>{% endif %}
 {% if hd.trang_thai!='DA_HUY' %}<form method="post" action="{{ url_for('hoa_don_huy', ma_hd=hd.ma_hd) }}" class="inline"><button class="danger" style="margin-top:10px">Hủy hóa đơn</button></form>{% endif %}</div>
 <div class="card"><h2>Gói dịch vụ</h2>{{ tbl(goi) }}<h2 style="margin-top:14px">Sản phẩm</h2>{{ tbl(sp) }}<h2 style="margin-top:14px">Thanh toán</h2>{{ tbl(tt) }}</div></div>
 {% endif %}{% endblock %}"""
@@ -312,9 +322,13 @@ T["bao_cao.html"] = """{% extends 'base.html' %}{% from 'macros.html' import tbl
 {% if 'cap' in dung %}<div><label>Cấp</label><select name="cap">{% for k,t in [('NGAY','Ngày'),('THANG','Tháng'),('QUY','Quý'),('NAM','Năm')] %}<option value="{{ k }}" {{ 'selected' if k==cap else '' }}>{{ t }}</option>{% endfor %}</select></div>{% endif %}
 {% if 'tu' in dung %}<div><label>Từ ngày</label><input type="date" name="tu" value="{{ tu }}"></div><div><label>Đến ngày</label><input type="date" name="den" value="{{ den }}"></div>{% endif %}
 {% if 'ngay' in dung %}<div><label>Ngày</label><input type="date" name="ngay" value="{{ ngay }}"></div><div><label>Từ giờ</label><input type="number" name="gio_tu" min="0" max="23" value="{{ gio_tu }}"></div><div><label>Đến giờ</label><input type="number" name="gio_den" min="0" max="23" value="{{ gio_den }}"></div>{% endif %}
-{% if 'thang' in dung %}<div><label>Tháng</label><input type="month" name="thang" value="{{ thang }}"></div><div><label><input type="checkbox" name="chot" value="1" style="width:auto"> Chốt kỳ</label></div>{% endif %}
+{% if 'thang' in dung %}<div><label>Tháng</label><input type="month" name="thang" value="{{ thang }}"></div>{% endif %}
 {% if 'han' in dung %}<div><label>Sắp hết hạn trong (ngày)</label><input type="number" name="n_han" min="1" value="{{ n_han }}"></div><div><label>Vắng quá (ngày)</label><input type="number" name="n_vang" min="1" value="{{ n_vang }}"></div>{% endif %}
-<div><button>Xem</button></div></div></form></div>
+<div><button>Xem</button></div></div></form>
+{% if loai == 'hoa_hong' %}<form method="post" action="{{ url_for('bao_cao_chot_hoa_hong') }}" style="margin-top:10px">
+<input type="hidden" name="thang" value="{{ thang }}">
+<button class="danger" onclick="return confirm('Chốt hoa hồng tháng {{ thang }}? Kỳ đã chốt sẽ không thay đổi nữa.')">Chốt kỳ hoa hồng tháng {{ thang }}</button>
+</form>{% endif %}</div>
 {% if chart_labels %}<div class="card"><h2>Biểu đồ</h2>{{ chart('c1', chart_labels, chart_series, chart_kind) }}</div>{% endif %}
 {% for t, s in ket_qua %}<div class="card"><h2>{{ t }}</h2>{{ tbl(s) }}</div>{% endfor %}{% endblock %}"""
 
@@ -336,6 +350,11 @@ T["404.html"] = "{% extends 'base.html' %}{% block body %}<h1>Không tìm thấy
 
 app.jinja_loader = jinja2.DictLoader(T)
 app.jinja_env.filters["fmt"] = fmt
+
+
+@app.errorhandler(404)
+def not_found(_e):
+    return render_template("404.html", title="Không tìm thấy"), 404
 
 MENU = [("index", "Tổng quan"), ("hoi_vien", "Hội viên"), ("check_in", "Check-in"),
         ("hoa_don", "Hóa đơn"), ("bao_cao", "Báo cáo"), ("nhan_su", "Nhân sự")]
@@ -377,7 +396,7 @@ def hoi_vien_them():
         f = request.form
         try:
             r = rs(run_sql("EXEC dbo.sp_ThemHoiVien @ma_the=?, @ho_ten=?, @sdt=?, @email=?, @cccd=?, @gioi_tinh=?, @ngay_sinh=?",
-                           (f["ma_the"].strip(), f["ho_ten"].strip(), f["sdt"].strip(), f.get("email") or None,
+                           (f["ma_the"].strip(), f["ho_ten"].strip(), f["sdt"].strip(), (f.get("email") or "").strip() or None,
                             f["cccd"].strip(), f["gioi_tinh"], f["ngay_sinh"])))
             flash("Đã thêm hội viên.", "ok")
             return redirect(url_for("hoi_vien_ct", ma_hv=r["rows"][0][0]))
@@ -411,7 +430,8 @@ def hoi_vien_ct(ma_hv):
     hoadon = rs(safe("""SELECT TOP (10) ma_hd, ngay_lap, thanh_toan, trang_thai FROM dbo.HOA_DON WHERE ma_hv = ? ORDER BY ma_hd DESC""", (ma_hv,)))
     ls = safe("EXEC dbo.sp_LichSuTap @ma_hv=?", (ma_hv,))
     return render_template("hoi_vien_ct.html", title=hv["ho_ten"], hv=type("H", (), hv), quyen=quyen, goi_pt=goi_pt,
-                           hlv=lk_nv(["PT"]), khung=lk_khung_gio(), ngay_mac_dinh=(date.today() + timedelta(days=1)).isoformat(),
+                           hlv=lk_nv(["PT"]), khung=lk_khung_gio(), hom_nay=date.today().isoformat(),
+                           ngay_mac_dinh=(date.today() + timedelta(days=1)).isoformat(),
                            hoadon=hoadon, checkin=rs(ls, 0), lich=rs(ls, 1))
 
 
@@ -420,7 +440,7 @@ def hoi_vien_sua(ma_hv):
     f = request.form
     try:
         run_sql("EXEC dbo.sp_CapNhatHoiVien @ma_hv=?, @ho_ten=?, @sdt=?, @email=?",
-                (ma_hv, f["ho_ten"].strip(), f["sdt"].strip(), f.get("email") or None))
+                (ma_hv, f["ho_ten"].strip(), f["sdt"].strip(), (f.get("email") or "").strip() or None))
         flash("Đã cập nhật.", "ok")
     except Exception as e:  # noqa: BLE001
         flash("SĐT đã thuộc hội viên khác." if "UQ_HOI_VIEN" in str(e) else friendly_error(e), "err")
@@ -495,7 +515,47 @@ def check_in():
             kq = type("K", (), dict(zip(r["cols"], r["rows"][0])))
         except Exception as e:  # noqa: BLE001
             flash(friendly_error(e), "err")
-    return render_template("check_in.html", title="Check-in", cua=cua, kq=kq, ms=ms, ma_the=ma_the, ma_cua=ma_cua)
+    return render_template("check_in.html", title="Check-in / Check-out", cua=cua, kq=kq, ms=ms, ma_the=ma_the, ma_cua=ma_cua)
+
+
+@app.post("/check-out")
+def check_out():
+    ma_hv_raw = (request.form.get("ma_hv") or "").strip()
+    tu_khoa = (request.form.get("tu_khoa") or "").strip()
+    try:
+        if ma_hv_raw:
+            ma_hv = int(ma_hv_raw)
+            ho_ten = f"hội viên #{ma_hv}"
+            back = url_for("hoi_vien_ct", ma_hv=ma_hv)
+        else:
+            back = url_for("check_in")
+            if not tu_khoa:
+                flash("Vui lòng nhập mã thẻ hoặc mã hội viên để check-out.", "err")
+                return redirect(back)
+            row = None
+            if tu_khoa.isdigit() and len(tu_khoa) <= 9:
+                r_hv = rs(run_sql("SELECT ma_hv, ho_ten FROM dbo.HOI_VIEN WHERE ma_hv = ?", (int(tu_khoa),)))
+                if r_hv["rows"]:
+                    row = r_hv["rows"][0]
+            if row is None:
+                r_hv = rs(run_sql("SELECT ma_hv, ho_ten FROM dbo.HOI_VIEN WHERE ma_the = CAST(? AS VARCHAR(30))", (tu_khoa,)))
+                if r_hv["rows"]:
+                    row = r_hv["rows"][0]
+            if row is None:
+                flash(f"Không tìm thấy hội viên với mã '{tu_khoa}'.", "err")
+                return redirect(back)
+            ma_hv, ho_ten = row[0], row[1]
+
+        r = rs(run_sql("EXEC dbo.sp_CheckOut @ma_hv=?", (ma_hv,)))
+        so_luot = r["rows"][0][0] if r["rows"] else 0
+        if so_luot > 0:
+            flash(f"Đã check-out cho {ho_ten} (đóng {so_luot} lượt đang mở).", "ok")
+        else:
+            flash(f"Không có lượt check-in nào đang mở trong 24 giờ qua của {ho_ten}.", "err")
+        return redirect(back)
+    except Exception as e:  # noqa: BLE001
+        flash(friendly_error(e), "err")
+        return redirect(url_for("hoi_vien_ct", ma_hv=int(ma_hv_raw)) if ma_hv_raw.isdigit() else url_for("check_in"))
 
 
 # ---------------------------------------------------------------------------
@@ -520,12 +580,17 @@ def hoa_don_lap():
                 sp[int(s)] = sp.get(int(s), 0) + max(1, int(sl or 1))
         ma_hv = int(f["ma_hv"]) if f.get("ma_hv") else None
         batch = "SET NOCOUNT ON; DECLARE @g dbo.ds_goi, @s dbo.ds_sp, @hd BIGINT;"
+        params = []
         if goi:
-            batch += " INSERT INTO @g (ma_goi) VALUES " + ",".join(f"({g})" for g in goi) + ";"
+            batch += " INSERT INTO @g (ma_goi) VALUES " + ",".join("(?)" for _ in goi) + ";"
+            params.extend(goi)
         if sp:
-            batch += " INSERT INTO @s (ma_sp, so_luong) VALUES " + ",".join(f"({k},{v})" for k, v in sp.items()) + ";"
-        batch += (" EXEC dbo.sp_LapHoaDon @ma_hv=?, @ma_nv_lap=?, @ma_cn=?, @goi=@g, @sp=@s, @giam_gia=?, @ma_hd=@hd OUTPUT;")
-        r = rs(run_sql(batch, (ma_hv, int(f["ma_nv_lap"]), int(f["ma_cn"]), int(f.get("giam_gia") or 0))))
+            batch += " INSERT INTO @s (ma_sp, so_luong) VALUES " + ",".join("(?,?)" for _ in sp) + ";"
+            for k, v in sp.items():
+                params.extend([k, v])
+        batch += " EXEC dbo.sp_LapHoaDon @ma_hv=?, @ma_nv_lap=?, @ma_cn=?, @goi=@g, @sp=@s, @giam_gia=?, @ma_hd=@hd OUTPUT;"
+        params.extend([ma_hv, int(f["ma_nv_lap"]), int(f["ma_cn"]), int(f.get("giam_gia") or 0)])
+        r = rs(run_sql(batch, tuple(params)))
         flash("Đã lập hóa đơn, chờ thanh toán.", "ok")
         return redirect(url_for("hoa_don_ct", ma_hd=r["rows"][0][0]))
     except Exception as e:  # noqa: BLE001
@@ -593,6 +658,13 @@ DUNG = {"doanh_thu": {"cn", "cap", "tu"}, "he_thong": {"tu"}, "lap_day": {"cn", 
         "hang": set(), "goi_6t": set(), "hoa_hong": {"thang"}}
 
 
+def _int(val, default=None):
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
 @app.route("/bao-cao")
 def bao_cao():
     a = request.args
@@ -605,10 +677,12 @@ def bao_cao():
     tu = a.get("tu") or (today - timedelta(days=(30 if cap == "NGAY" else 365))).isoformat()
     den = a.get("den") or today.isoformat()
     ngay = a.get("ngay") or today.isoformat()
-    gio_tu, gio_den = int(a.get("gio_tu", 17)), int(a.get("gio_den", 20))
-    thang = a.get("thang") or (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
-    n_han, n_vang = int(a.get("n_han", 14)), int(a.get("n_vang", 30))
-    cnv = int(ma_cn) if ma_cn else None
+    gio_tu, gio_den = _int(a.get("gio_tu"), 17), _int(a.get("gio_den"), 20)
+    thang = (a.get("thang") or "").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}", thang):
+        thang = (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+    n_han, n_vang = _int(a.get("n_han"), 14), _int(a.get("n_vang"), 30)
+    cnv = _int(ma_cn, None)
     kq, labels, series, kind = [], [], [], "bar"
     if loai == "doanh_thu":
         r = rs(safe("EXEC dbo.sp_BaoCaoDoanhThu @cap=?, @tu=?, @den=?, @ma_cn=?", (cap, tu, den, cnv)))
@@ -644,10 +718,52 @@ def bao_cao():
     elif loai == "goi_6t":
         kq = [("Gói doanh thu cao nhất", rs(safe("EXEC dbo.sp_GoiDoanhThuCaoNhat6Thang @top=10")))]
     elif loai == "hoa_hong":
-        kq = [("Hoa hồng PT", rs(safe("EXEC dbo.sp_TinhHoaHongThang @thang=?, @chot=?", (thang + "-01", 1 if a.get("chot") else 0))))]
+        thang_dau = thang + "-01"
+        sql_hh = """DECLARE @thang DATE = ?, @het DATE = DATEADD(MONTH, 1, ?);
+        ;WITH da_luu AS (
+            SELECT ma_hlv, ma_cn, so_buoi_hoan_thanh, tong_hoa_hong, ngay_chot
+            FROM dbo.HOA_HONG_HLV_THANG
+            WHERE thang = @thang
+        ),
+        tam AS (
+            SELECT p.ma_hlv, p.ma_cn, COUNT(*) AS so_buoi,
+                   CAST(ROUND(SUM(CAST(g.don_gia AS DECIMAL(18,4)) / d.so_buoi_pt * hl.ty_le_hoa_hong), 0) AS DECIMAL(15,0)) AS tien
+            FROM dbo.LICH_HEN_PT p
+            JOIN dbo.GOI_DA_MUA g ON g.ma_goi_mua = p.ma_goi_mua
+            JOIN dbo.GOI_DICH_VU d ON d.ma_goi = g.ma_goi
+            JOIN dbo.HUAN_LUYEN_VIEN hl ON hl.ma_nv = p.ma_hlv
+            WHERE p.trang_thai = 'DA_HOAN_THANH' AND p.ngay_tap >= @thang AND p.ngay_tap < @het
+            GROUP BY p.ma_hlv, p.ma_cn
+        )
+        SELECT COALESCE(h.ma_hlv, t.ma_hlv) AS ma_hlv,
+               nv.ho_ten,
+               COALESCE(h.ma_cn, t.ma_cn) AS ma_cn,
+               @thang AS thang,
+               CASE WHEN h.ngay_chot IS NOT NULL THEN h.so_buoi_hoan_thanh ELSE COALESCE(t.so_buoi, h.so_buoi_hoan_thanh) END AS so_buoi_hoan_thanh,
+               CASE WHEN h.ngay_chot IS NOT NULL THEN h.tong_hoa_hong ELSE COALESCE(t.tien, h.tong_hoa_hong) END AS tong_hoa_hong,
+               h.ngay_chot
+        FROM da_luu h
+        FULL OUTER JOIN tam t ON t.ma_hlv = h.ma_hlv AND t.ma_cn = h.ma_cn
+        JOIN dbo.NHAN_VIEN nv ON nv.ma_nv = COALESCE(h.ma_hlv, t.ma_hlv)
+        ORDER BY ma_hlv, ma_cn;"""
+        kq = [("Hoa hồng PT", rs(safe(sql_hh, (thang_dau, thang_dau))))]
     return render_template("bao_cao.html", title="Báo cáo", loai=loai, loai_ds=LOAI, dung=DUNG[loai], cn=lk_chi_nhanh(), ma_cn=ma_cn,
                            cap=cap, tu=tu, den=den, ngay=ngay, gio_tu=gio_tu, gio_den=gio_den, thang=thang, n_han=n_han, n_vang=n_vang,
                            ket_qua=kq, chart_labels=[x for x in labels], chart_series=series, chart_kind=kind)
+
+
+@app.post("/bao-cao/chot-hoa-hong")
+def bao_cao_chot_hoa_hong():
+    thang = (request.form.get("thang") or "").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}", thang):
+        flash("Tháng chốt hoa hồng không hợp lệ.", "err")
+        return redirect(url_for("bao_cao", loai="hoa_hong"))
+    try:
+        run_sql("EXEC dbo.sp_TinhHoaHongThang @thang=?, @chot=1", (thang + "-01",))
+        flash(f"Đã chốt hoa hồng PT tháng {thang}.", "ok")
+    except Exception as e:  # noqa: BLE001
+        flash(friendly_error(e), "err")
+    return redirect(url_for("bao_cao", loai="hoa_hong", thang=thang))
 
 
 # ---------------------------------------------------------------------------

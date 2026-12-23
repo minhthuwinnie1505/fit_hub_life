@@ -116,7 +116,12 @@ BEGIN
     DECLARE @goi dbo.ds_goi, @sp dbo.ds_sp, @hd BIGINT, @tien DECIMAL(15,0), @hv INT, @i INT = 0,
             @max INT = (SELECT COUNT(*) FROM #m), @t0 DATETIME2(7), @ms INT,
             @nv INT = (SELECT TOP (1) ma_nv FROM dbo.LICH_SU_CONG_TAC WHERE ma_cn = 1 AND chuc_vu = 'LE_TAN' AND den_ngay IS NULL ORDER BY ma_nv),
-            @sp1 INT = (SELECT TOP (1) ma_sp FROM dbo.TON_KHO WHERE ma_cn = 1 AND so_luong_ton >= 100 ORDER BY ma_sp);
+            @sp1 INT = (SELECT TOP (1) t.ma_sp
+                        FROM dbo.TON_KHO t
+                        JOIN dbo.SAN_PHAM p ON p.ma_sp = t.ma_sp
+                        WHERE t.ma_cn = 1 AND p.trang_thai = 'DANG_BAN' AND t.so_luong_ton >= @n
+                        ORDER BY t.so_luong_ton DESC);
+    IF @sp1 IS NULL THROW 51099, N'Không có sản phẩm đang bán đủ tồn kho tại chi nhánh 1 cho số lượt đo', 1;
     INSERT INTO @goi VALUES (1);              -- Gym 3 tháng (bán ở mọi chi nhánh)
     INSERT INTO @sp VALUES (@sp1, 1);
     SET @t0 = SYSDATETIME();
@@ -247,8 +252,8 @@ FROM dbo.CHECK_IN
 WHERE ma_cn = @cn AND ket_qua = 'HOP_LE' AND tg_vao >= @t0 AND tg_vao < @t1
 GROUP BY DATEPART(HOUR, tg_vao) ORDER BY gio;
 GO
--- S4.2 SAU: đọc bảng tổng hợp
-DECLARE @tu DATE = DATEADD(YEAR, -1, CAST(SYSDATETIME() AS DATE)), @den DATE = CAST(SYSDATETIME() AS DATE);
+-- S4.2 SAU: đọc bảng tổng hợp (cùng khoảng [hôm nay - 1 năm, hôm qua] với S4.1)
+DECLARE @tu DATE = DATEADD(YEAR, -1, CAST(SYSDATETIME() AS DATE)), @den DATE = DATEADD(DAY, -1, CAST(SYSDATETIME() AS DATE));
 EXEC dbo.sp_BaoCaoLapDay @ma_cn = 1, @tu = @tu, @den = @den;
 SET STATISTICS IO, TIME OFF;
 GO
@@ -392,8 +397,8 @@ DECLARE @thang DATE = DATEADD(MONTH, -1, DATEFROMPARTS(YEAR(SYSDATETIME()), MONT
 EXEC dbo.sp_TinhHoaHongThang @thang = @thang, @chot = 0;   -- tháng đã chốt thì MERGE không đổi gì, chỉ đo thời gian
 SET STATISTICS IO, TIME OFF;
 GO
--- ... giải pháp: chỉ mục phục vụ tính hoa hồng theo tháng
-CREATE NONCLUSTERED INDEX IX_LHPT_ngay_tt ON dbo.LICH_HEN_PT (ngay_tap, trang_thai)
+-- ... giải pháp: chỉ mục phục vụ tính hoa hồng theo tháng (equality trang_thai trước, range ngay_tap sau)
+CREATE NONCLUSTERED INDEX IX_LHPT_ngay_tt ON dbo.LICH_HEN_PT (trang_thai, ngay_tap)
     INCLUDE (ma_hlv, ma_cn, ma_goi_mua);
 GO
 -- ... SAU
@@ -402,8 +407,32 @@ DECLARE @thang DATE = DATEADD(MONTH, -1, DATEFROMPARTS(YEAR(SYSDATETIME()), MONT
 EXEC dbo.sp_TinhHoaHongThang @thang = @thang, @chot = 0;
 SET STATISTICS IO, TIME OFF;
 GO
--- S7.4 Thử điều chuyển bằng thủ tục: nếu HLV còn lịch đã đặt ở chi nhánh cũ, thủ tục từ chối (RB34)
--- EXEC dbo.sp_DieuChuyenNhanVien @ma_nv = 2, @ma_cn_moi = 5, @ngay = '2026-12-01';
+-- S7.4 Kiểm chứng RB34: chọn động một HLV còn lịch DA_DAT ở chi nhánh hiện tại -> thủ tục phải từ chối (50053)
+BEGIN TRY
+    DECLARE @nv_pt INT, @cn_cu SMALLINT, @cn_moi SMALLINT, @ngay_dc DATE;
+    SELECT TOP (1) @nv_pt = p.ma_hlv, @cn_cu = p.ma_cn, @ngay_dc = p.ngay_tap
+    FROM dbo.LICH_HEN_PT p
+    JOIN dbo.LICH_SU_CONG_TAC l
+      ON l.ma_nv = p.ma_hlv AND l.den_ngay IS NULL AND l.chuc_vu = 'PT' AND l.ma_cn = p.ma_cn
+    WHERE p.trang_thai = 'DA_DAT' AND p.ngay_tap > l.tu_ngay
+    ORDER BY p.ngay_tap;
+
+    IF @nv_pt IS NULL
+        SELECT 'RB34 - điều chuyển HLV còn lịch PT' AS rang_buoc, NULL AS ma_loi,
+               N'Không có lịch PT DA_DAT nào để kiểm chứng' AS thong_bao;
+    ELSE
+    BEGIN
+        SET @cn_moi = CASE WHEN @cn_cu = 1 THEN 2 ELSE 1 END;
+        BEGIN TRAN;
+        EXEC dbo.sp_DieuChuyenNhanVien @ma_nv = @nv_pt, @ma_cn_moi = @cn_moi, @ngay = @ngay_dc;
+        ROLLBACK;
+    END
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK;
+    SELECT 'RB34 - điều chuyển HLV còn lịch PT' AS rang_buoc, ERROR_NUMBER() AS ma_loi, ERROR_MESSAGE() AS thong_bao;
+END CATCH;
+GO
 
 /* =====================================================================
    S8 - TRA CỨU HỘI VIÊN (SĐT / CCCD / mã thẻ / tên)
@@ -464,7 +493,8 @@ EXEC dbo.sp_Bench_CheckIn @kieu = 'MOI', @n = 2000;          -- chi phí check-i
 GO
 
 /* =====================================================================
-   KIỂM TRA RÀNG BUỘC (đưa vào báo cáo như bằng chứng cho RB12, RB26, RB35, RB40...)
+   KIỂM TRA RÀNG BUỘC (đưa vào báo cáo như bằng chứng cho RB40, RB37, RB26, RB24;
+   RB34 đã kiểm ở S7.4, RB12 kiểm bằng 05_test_concurrency.py overbook ở S2)
    Mỗi câu dưới đây PHẢI báo lỗi (dùng BEGIN TRY để in thông báo thay vì dừng script).
    ===================================================================== */
 BEGIN TRY
@@ -484,6 +514,8 @@ GO
 BEGIN TRY
     BEGIN TRAN;
     UPDATE TOP (1) dbo.HOA_DON SET trang_thai = 'DA_THANH_TOAN' WHERE trang_thai = 'CHO_THANH_TOAN';  -- không có thanh toán khớp
+    IF @@ROWCOUNT = 0
+        SELECT 'RB26 - bỏ qua (không có hóa đơn CHO_THANH_TOAN)' AS rang_buoc;
     ROLLBACK;
 END TRY
 BEGIN CATCH

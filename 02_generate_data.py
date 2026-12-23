@@ -8,7 +8,8 @@ Quy mô mặc định (scale = 1.0), 365 ngày gần nhất tính đến hôm qu
     ~1.500 hóa đơn/ngày (~550k)   | ~500 gói đã mua/ngày
     ~7.300 check-in/ngày (~2,7 triệu), ~61% rơi vào 17h-20h
     ~300.000 lịch PT, 300 sản phẩm x 12 chi nhánh tồn kho
-    (đã chạy thử --dry-run ở scale 1.0: ~23 giây, HOA_DON 539.798, GOI_DA_MUA 182.113, THANH_TOAN 649.045)
+    (đã chạy thử --dry-run ở scale 1.0: HOA_DON 539.798, GOI_DA_MUA 182.113, THANH_TOAN 649.045,
+     CHECK_IN 2.670.093, LICH_HEN_PT 298.383, HOI_VIEN 30.000)
 
 Dữ liệu tuân thủ các ràng buộc ở Phần 2 (RB01-RB42) mà trigger Giai đoạn 2 sẽ kiểm:
     giá chốt, tổng tiền = tổng dòng, thanh toán = tổng - giảm giá, điểm = FLOOR(tt/100000),

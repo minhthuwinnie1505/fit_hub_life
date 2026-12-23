@@ -20,7 +20,7 @@
 ## 3. Thiết kế vật lý
 3.1 Sơ đồ cơ sở dữ liệu (dán ảnh diagram từ SSMS).
 3.2 Danh sách ràng buộc đã cài (bảng RB → cách cài: CHECK/UNIQUE trong 01, trigger/proc trong 03; kèm ảnh kết quả kiểm chứng RB40, RB37, RB26, RB24 ở cuối `04_scenarios.sql` và RB34 ở S7.4).
-3.3 Chỉ mục, phân vùng (CHECK_IN theo tháng, `ps_checkin_thang`), bảng dẫn xuất, trigger, hàm, thủ tục (liệt kê + mục đích).
+3.3 Chỉ mục (PK/UNIQUE/filtered UNIQUE trong 01, chỉ mục tối ưu trong 04), phân vùng (CHECK_IN theo tháng, `ps_checkin_thang`), bảng dẫn xuất, trigger, hàm, thủ tục (liệt kê + mục đích).
 
 ## 4. Kịch bản (lặp lại cấu trúc dưới đây cho từng kịch bản S1–S9)
 Mỗi kịch bản gồm:

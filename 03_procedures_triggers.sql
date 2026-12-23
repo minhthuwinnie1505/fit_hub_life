@@ -266,6 +266,16 @@ CREATE OR ALTER TRIGGER dbo.trg_GDD_ai ON dbo.GIAO_DICH_DIEM AFTER INSERT
 AS
 BEGIN
     SET NOCOUNT ON;
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.TAI_KHOAN_LOYALTY t
+        JOIN (SELECT ma_hv, SUM(so_diem) AS d FROM inserted GROUP BY ma_hv) s ON s.ma_hv = t.ma_hv
+        WHERE t.diem_hien_co + s.d < 0
+    )
+    BEGIN
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW 52038, N'Số dư điểm không đủ để trừ hoặc hoàn điểm', 1;
+    END
     UPDATE t SET t.diem_hien_co = t.diem_hien_co + s.d
     FROM dbo.TAI_KHOAN_LOYALTY t
     JOIN (SELECT ma_hv, SUM(so_diem) AS d FROM inserted GROUP BY ma_hv) s ON s.ma_hv = t.ma_hv;
@@ -411,8 +421,11 @@ BEGIN
     WHEN NOT MATCHED AND s.s > 0 THEN INSERT (ma_hv, thang, tong_chi_tieu) VALUES (s.ma_hv, s.thang, s.s);
 
     -- vấn đề 3: bảng tổng hợp doanh thu cộng gia tăng
+    -- (trừ giảm giá vào doanh thu gói trước, phần dư trừ vào sản phẩm để không bị âm doanh thu gói)
     MERGE dbo.TH_DOANH_THU_NGAY WITH (HOLDLOCK) AS tg
-    USING (SELECT ma_cn, ngay, SUM(sgn) AS hd, SUM(sgn * (goi_sum - giam)) AS g, SUM(sgn * sp_sum) AS p
+    USING (SELECT ma_cn, ngay, SUM(sgn) AS hd,
+                  SUM(sgn * (goi_sum - CASE WHEN goi_sum >= giam THEN giam ELSE goi_sum END)) AS g,
+                  SUM(sgn * (sp_sum  - CASE WHEN goi_sum >= giam THEN 0    ELSE giam - goi_sum END)) AS p
            FROM @x WHERE hanh_dong IN ('P','R') GROUP BY ma_cn, ngay) AS s
        ON tg.ma_cn = s.ma_cn AND tg.ngay = s.ngay
     WHEN MATCHED THEN UPDATE SET tg.so_hoa_don = tg.so_hoa_don + s.hd,
@@ -673,7 +686,7 @@ BEGIN
     IF @tt IS NULL OR @tt = 'DA_HUY' THROW 51020, N'Hóa đơn không tồn tại hoặc đã hủy', 1;
     IF @tt = 'DA_THANH_TOAN'
         INSERT INTO dbo.THANH_TOAN (ma_hd, hinh_thuc, so_tien, ma_giao_dich_cong, trang_thai)
-        SELECT ma_hd, hinh_thuc, so_tien, CASE WHEN ma_giao_dich_cong IS NULL THEN NULL ELSE 'RF' + ma_giao_dich_cong END, 'HOAN_TIEN'
+        SELECT ma_hd, hinh_thuc, so_tien, CASE WHEN ma_giao_dich_cong IS NULL THEN NULL ELSE LEFT('RF' + ma_giao_dich_cong, 50) END, 'HOAN_TIEN'
         FROM dbo.THANH_TOAN WHERE ma_hd = @ma_hd AND trang_thai = 'THANH_CONG';
     UPDATE dbo.HOA_DON SET trang_thai = 'DA_HUY' WHERE ma_hd = @ma_hd;
     COMMIT;
@@ -690,35 +703,39 @@ BEGIN
     SET NOCOUNT ON;
     SET @tu_khoa = LTRIM(RTRIM(@tu_khoa));
 
-    -- Tách nhánh để tránh OR trên nhiều cột (giúp SQL Server seek đúng từng chỉ mục)
+    -- Tách nhánh và ép kiểu khớp cột non-Unicode (CHAR/VARCHAR) để tránh CONVERT_IMPLICIT,
+    -- giúp SQL Server thực sự Index Seek trên từng chỉ mục UNIQUE/nonclustered
     IF @tu_khoa NOT LIKE N'%[^0-9]%' AND LEN(@tu_khoa) = 12
     BEGIN
+        DECLARE @cccd CHAR(12) = CAST(@tu_khoa AS CHAR(12));
         SELECT TOP (50) hv.ma_hv, hv.ma_the, hv.ho_ten, hv.sdt, hv.email, hv.cccd, hv.gioi_tinh, hv.ngay_sinh,
                hv.ngay_dang_ky, hv.trang_thai, h.ten_hang, t.diem_hien_co
         FROM dbo.HOI_VIEN hv
         LEFT JOIN dbo.TAI_KHOAN_LOYALTY t ON t.ma_hv = hv.ma_hv
         LEFT JOIN dbo.HANG_THANH_VIEN h ON h.ma_hang = t.ma_hang
-        WHERE hv.cccd = @tu_khoa
+        WHERE hv.cccd = @cccd
         ORDER BY hv.ma_hv;
     END
-    ELSE IF @tu_khoa NOT LIKE N'%[^0-9]%'
+    ELSE IF @tu_khoa NOT LIKE N'%[^0-9]%' AND LEN(@tu_khoa) <= 15
     BEGIN
+        DECLARE @sdt VARCHAR(15) = CAST(@tu_khoa AS VARCHAR(15));
         SELECT TOP (50) hv.ma_hv, hv.ma_the, hv.ho_ten, hv.sdt, hv.email, hv.cccd, hv.gioi_tinh, hv.ngay_sinh,
                hv.ngay_dang_ky, hv.trang_thai, h.ten_hang, t.diem_hien_co
         FROM dbo.HOI_VIEN hv
         LEFT JOIN dbo.TAI_KHOAN_LOYALTY t ON t.ma_hv = hv.ma_hv
         LEFT JOIN dbo.HANG_THANH_VIEN h ON h.ma_hang = t.ma_hang
-        WHERE hv.sdt = @tu_khoa
+        WHERE hv.sdt = @sdt
         ORDER BY hv.ma_hv;
     END
-    ELSE IF @tu_khoa LIKE N'%[0-9]%' AND @tu_khoa NOT LIKE N'% %'
+    ELSE IF @tu_khoa LIKE N'%[0-9]%' AND @tu_khoa NOT LIKE N'% %' AND LEN(@tu_khoa) <= 30
     BEGIN
+        DECLARE @ma_the VARCHAR(30) = CAST(@tu_khoa AS VARCHAR(30));
         SELECT TOP (50) hv.ma_hv, hv.ma_the, hv.ho_ten, hv.sdt, hv.email, hv.cccd, hv.gioi_tinh, hv.ngay_sinh,
                hv.ngay_dang_ky, hv.trang_thai, h.ten_hang, t.diem_hien_co
         FROM dbo.HOI_VIEN hv
         LEFT JOIN dbo.TAI_KHOAN_LOYALTY t ON t.ma_hv = hv.ma_hv
         LEFT JOIN dbo.HANG_THANH_VIEN h ON h.ma_hang = t.ma_hang
-        WHERE hv.ma_the = @tu_khoa
+        WHERE hv.ma_the = @ma_the
         ORDER BY hv.ma_hv;
     END
     ELSE
@@ -1106,7 +1123,7 @@ EXEC dbo.sp_CheckIn @ma_the = 'FL0000100', @ma_cua = 1;
 DECLARE @g dbo.ds_goi, @s dbo.ds_sp, @hd BIGINT;
 INSERT @g VALUES (1);
 INSERT @s VALUES (1, 2);
-EXEC dbo.sp_LapHoaDon @ma_hv = 100, @ma_nv_lap = 12, @ma_cn = 1,   -- nhân viên 12 = lễ tân chi nhánh 1 @goi = @g, @sp = @s, @ma_hd = @hd OUTPUT;
+EXEC dbo.sp_LapHoaDon @ma_hv = 100, @ma_nv_lap = 12, @ma_cn = 1, @goi = @g, @sp = @s, @ma_hd = @hd OUTPUT; -- nhân viên 12 = lễ tân chi nhánh 1
 EXEC dbo.sp_ThanhToan @ma_hd = @hd, @hinh_thuc = 'TIEN_MAT', @so_tien = 2000000;  -- nhập đúng số can_thanh_toan
 -- 4. Báo cáo
 EXEC dbo.sp_BaoCaoDoanhThu 'THANG', '2026-01-01', '2026-11-30', NULL;

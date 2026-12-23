@@ -20,7 +20,7 @@ import statistics
 import sys
 import threading
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 import pyodbc
 
@@ -66,19 +66,36 @@ def overbook(a, cs):
     cur = c.cursor()
     ngay = date.today() + timedelta(days=3)
     khung = 14                                        # khung giờ 18:00-19:00
-    hlv = cur.execute("""
-        SELECT TOP (1) ma_nv FROM dbo.LICH_SU_CONG_TAC
-        WHERE chuc_vu='PT' AND den_ngay IS NULL ORDER BY NEWID()""").fetchone()[0]
+    hlv_row = cur.execute("""
+        SELECT TOP (1) l.ma_nv
+        FROM dbo.LICH_SU_CONG_TAC l
+        WHERE l.chuc_vu = 'PT' AND l.den_ngay IS NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM dbo.LICH_HEN_PT p
+              WHERE p.ma_hlv = l.ma_nv AND p.ngay_tap = ? AND p.ma_khung_gio = ? AND p.trang_thai <> 'DA_HUY')
+        ORDER BY NEWID()""", ngay, khung).fetchone()
+    if not hlv_row:
+        sys.exit("Không tìm được HLV đang trống khung giờ thử.")
+    hlv = hlv_row[0]
     rows = cur.execute(f"""
-        SELECT TOP ({n}) h.ma_hv, g.ma_goi_mua
-        FROM dbo.GOI_DA_MUA g
-        JOIN dbo.HOA_DON h ON h.ma_hd = g.ma_hd
-        JOIN dbo.HOI_VIEN v ON v.ma_hv = h.ma_hv AND v.trang_thai = 'HOAT_DONG'
-        JOIN dbo.GOI_DICH_VU d ON d.ma_goi = g.ma_goi
-        JOIN dbo.DICH_VU dv ON dv.ma_dv = d.ma_dv AND dv.nhom_dv = 'PT'
-        WHERE g.trang_thai = 'HIEU_LUC' AND g.so_buoi_con_lai > 0
-          AND ? BETWEEN g.ngay_bat_dau AND g.ngay_het_han AND h.ma_hv IS NOT NULL
-        ORDER BY NEWID()""", ngay).fetchall()
+        ;WITH c AS (
+            SELECT h.ma_hv, g.ma_goi_mua,
+                   ROW_NUMBER() OVER (PARTITION BY h.ma_hv ORDER BY g.ma_goi_mua) AS rn
+            FROM dbo.GOI_DA_MUA g
+            JOIN dbo.HOA_DON h ON h.ma_hd = g.ma_hd
+            JOIN dbo.HOI_VIEN v ON v.ma_hv = h.ma_hv AND v.trang_thai = 'HOAT_DONG'
+            JOIN dbo.GOI_DICH_VU d ON d.ma_goi = g.ma_goi
+            JOIN dbo.DICH_VU dv ON dv.ma_dv = d.ma_dv AND dv.nhom_dv = 'PT'
+            WHERE g.trang_thai = 'HIEU_LUC' AND g.so_buoi_con_lai > 0
+              AND ? BETWEEN g.ngay_bat_dau AND g.ngay_het_han AND h.ma_hv IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM dbo.LICH_HEN_PT p
+                  WHERE p.ma_hv = h.ma_hv AND p.ngay_tap = ? AND p.ma_khung_gio = ? AND p.trang_thai <> 'DA_HUY')
+        )
+        SELECT TOP ({n}) ma_hv, ma_goi_mua
+        FROM c
+        WHERE rn = 1
+        ORDER BY NEWID()""", ngay, ngay, khung).fetchall()
     if len(rows) < n:
         n = len(rows)
         print(f"Chỉ tìm được {n} hội viên có gói PT hợp lệ; chạy với {n} luồng")
@@ -191,7 +208,9 @@ def checkin(a, cs):
         sys.exit("Không có hội viên nào còn quyền vào cổng định kỳ.")
     reqs = [random.choice(cards) for _ in range(need)]
     doors = [1, 2, 3, 4]                      # 4 cửa của chi nhánh 1
-    t_start = datetime.now()
+    t_start, max_checkin_id = cur.execute(
+        "SELECT CAST(SYSDATETIME() AS DATETIME2(0)), ISNULL(MAX(ma_checkin), 0) FROM dbo.CHECK_IN"
+    ).fetchone()
     lat = []
     rej = [0]
     lock = threading.Lock()
@@ -246,7 +265,10 @@ def checkin(a, cs):
         print("\nDọn các lượt check-in vừa ghi ...")
         cur.execute("ALTER TABLE dbo.CHECK_IN DISABLE TRIGGER trg_CHECK_IN_nodel")
         try:
-            n = cur.execute("DELETE FROM dbo.CHECK_IN WHERE tg_vao >= ?", t_start).rowcount
+            n = cur.execute(
+                "DELETE FROM dbo.CHECK_IN WHERE tg_vao >= ? AND ma_checkin > ?",
+                t_start, max_checkin_id,
+            ).rowcount
             print(f"Đã xóa {n:,} lượt thử.")
         finally:
             cur.execute("ALTER TABLE dbo.CHECK_IN ENABLE TRIGGER trg_CHECK_IN_nodel")
