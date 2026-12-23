@@ -684,9 +684,12 @@ BEGIN
     BEGIN TRAN;
     SELECT @tt = trang_thai FROM dbo.HOA_DON WITH (UPDLOCK, HOLDLOCK) WHERE ma_hd = @ma_hd;
     IF @tt IS NULL OR @tt = 'DA_HUY' THROW 51020, N'Hóa đơn không tồn tại hoặc đã hủy', 1;
-    IF @tt = 'DA_THANH_TOAN'
+    IF @tt IN ('DA_THANH_TOAN', 'CHO_THANH_TOAN')
         INSERT INTO dbo.THANH_TOAN (ma_hd, hinh_thuc, so_tien, ma_giao_dich_cong, trang_thai)
-        SELECT ma_hd, hinh_thuc, so_tien, CASE WHEN ma_giao_dich_cong IS NULL THEN NULL ELSE LEFT('RF' + ma_giao_dich_cong, 50) END, 'HOAN_TIEN'
+        SELECT ma_hd, hinh_thuc, so_tien,
+               CASE WHEN ma_giao_dich_cong IS NULL THEN NULL
+                    ELSE LEFT('RF' + CAST(ma_tt AS VARCHAR(12)) + '_' + ma_giao_dich_cong, 50) END,
+               'HOAN_TIEN'
         FROM dbo.THANH_TOAN WHERE ma_hd = @ma_hd AND trang_thai = 'THANH_CONG';
     UPDATE dbo.HOA_DON SET trang_thai = 'DA_HUY' WHERE ma_hd = @ma_hd;
     COMMIT;
@@ -1003,7 +1006,7 @@ BEGIN
         IF @con > 0 THROW 50053, N'HLV còn lịch PT đã đặt tại chi nhánh cũ từ ngày điều chuyển. Hãy hủy/chuyển lịch trước', 1;
     END
     BEGIN TRAN;
-    UPDATE dbo.LICH_SU_CONG_TAC SET den_ngay = @ngay, ly_do = @ly_do WHERE ma_ls = @ls;
+    UPDATE dbo.LICH_SU_CONG_TAC SET den_ngay = @ngay WHERE ma_ls = @ls;
     INSERT INTO dbo.LICH_SU_CONG_TAC (ma_nv, ma_cn, chuc_vu, tu_ngay, den_ngay, ly_do)
     VALUES (@ma_nv, @ma_cn_moi, @cv, @ngay, NULL, @ly_do);
     COMMIT;

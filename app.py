@@ -756,7 +756,7 @@ def bao_cao():
 def bao_cao_chot_hoa_hong():
     thang = (request.form.get("thang") or "").strip()
     if not re.fullmatch(r"\d{4}-\d{2}", thang):
-        flash("Tháng chốt hoa hồng không hợp lệ.", "err")
+        flash("Tháng không hợp lệ (định dạng YYYY-MM).", "err")
         return redirect(url_for("bao_cao", loai="hoa_hong"))
     try:
         run_sql("EXEC dbo.sp_TinhHoaHongThang @thang=?, @chot=1", (thang + "-01",))
